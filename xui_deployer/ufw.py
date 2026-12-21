@@ -15,5 +15,5 @@ class UfwManager:
         )
         return "Status: active" in result.stdout
 
-    def allow_port(self, port: int) -> None:
-        self._ssh.run_as_root(f"ufw allow {int(port)}/tcp", timeout=60)
+    def allow_port(self, port: int, protocol: str = "tcp") -> None:
+        self._ssh.run_as_root(f"ufw allow {int(port)}/{protocol}", timeout=60)

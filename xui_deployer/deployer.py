@@ -65,7 +65,14 @@ class Deployer:
         self._login(api, panel, allocator, info.port)
         console.success("Авторизация в API панели выполнена")
 
-        manager = InboundManager(api, allocator, ufw if ufw_active else None, info.port)
+        manager = InboundManager(
+            api,
+            allocator,
+            ufw if ufw_active else None,
+            info.port,
+            info.cert_file,
+            info.key_file,
+        )
         inbounds = manager.ensure_all()
 
         return DeploymentResult(

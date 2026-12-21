@@ -19,12 +19,14 @@ class InboundManager:
         allocator: PortAllocator,
         ufw: UfwManager | None,
         panel_port: int,
+        cert_file: str = "",
+        key_file: str = "",
     ) -> None:
         self._api = api
         self._allocator = allocator
         self._ufw = ufw
         self._panel_port = panel_port
-        self._builder = InboundTemplateBuilder()
+        self._builder = InboundTemplateBuilder(cert_file, key_file)
 
     def ensure_all(self) -> list[InboundResult]:
         existing = self._existing_by_remark()
@@ -35,7 +37,7 @@ class InboundManager:
             current = existing.get(name)
             if current is not None:
                 port = self._extract_port(current)
-                self._open_firewall(port)
+                self._open_firewall(port, definition.ufw_protocols)
                 results.append(InboundResult(name=name, port=port, created=False))
                 console.info(f"Inbound {name} уже существует (порт {port})")
                 continue
@@ -47,7 +49,7 @@ class InboundManager:
             payload = self._builder.build_payload(definition, port, self._api)
             created = self._api.add_inbound(payload)
             actual_port = self._extract_created_port(created, port)
-            self._open_firewall(actual_port)
+            self._open_firewall(actual_port, definition.ufw_protocols)
             results.append(InboundResult(name=name, port=actual_port, created=True))
             console.success(f"Inbound {name} создан на порту {actual_port}")
         return results
@@ -71,9 +73,10 @@ class InboundManager:
                 reserved.add(definition.fixed_port)
         return reserved
 
-    def _open_firewall(self, port: int) -> None:
+    def _open_firewall(self, port: int, protocols: tuple[str, ...]) -> None:
         if self._ufw is not None:
-            self._ufw.allow_port(port)
+            for protocol in protocols:
+                self._ufw.allow_port(port, protocol)
 
     @staticmethod
     def _extract_port(inbound: dict[str, Any]) -> int:
