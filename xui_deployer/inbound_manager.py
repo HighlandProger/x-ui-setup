@@ -3,7 +3,8 @@ from __future__ import annotations
 from typing import Any
 
 from . import console
-from .inbound_templates import INBOUND_DEFINITIONS, InboundTemplateBuilder
+from .geo import Country
+from .inbound_templates import INBOUND_DEFINITIONS, InboundTemplateBuilder, build_inbound_name
 from .models import InboundResult
 from .panel_api import PanelApiClient
 from .port_allocator import PortAllocator
@@ -19,6 +20,7 @@ class InboundManager:
         allocator: PortAllocator,
         ufw: UfwManager | None,
         panel_port: int,
+        country: Country,
         cert_file: str = "",
         key_file: str = "",
     ) -> None:
@@ -26,20 +28,29 @@ class InboundManager:
         self._allocator = allocator
         self._ufw = ufw
         self._panel_port = panel_port
-        self._builder = InboundTemplateBuilder(cert_file, key_file)
+        self._country = country
+        self._builder = InboundTemplateBuilder(country, cert_file, key_file)
 
     def ensure_all(self) -> list[InboundResult]:
-        existing = self._existing_by_remark()
-        reserved = self._reserved_ports(existing)
+        inbounds = self._existing_inbounds()
+        by_tag = self._index_by(inbounds, "tag")
+        by_remark = self._index_by(inbounds, "remark")
+        reserved = self._reserved_ports(inbounds)
         results: list[InboundResult] = []
         for definition in INBOUND_DEFINITIONS:
-            name = f"{self.PREFIX} {definition.title}"
-            current = existing.get(name)
+            name = build_inbound_name(self._country, definition)
+            legacy_name = f"{self.PREFIX} {definition.title}"
+            current = (
+                by_tag.get(definition.tag)
+                or by_remark.get(name)
+                or by_remark.get(legacy_name)
+            )
             if current is not None:
+                actual_name = str(current.get("remark") or name)
                 port = self._extract_port(current)
                 self._open_firewall(port, definition.ufw_protocols)
-                results.append(InboundResult(name=name, port=port, created=False))
-                console.info(f"Inbound {name} уже существует (порт {port})")
+                results.append(InboundResult(name=actual_name, port=port, created=False))
+                console.info(f"Inbound {actual_name} уже существует (порт {port})")
                 continue
             port = definition.fixed_port
             if port is None:
@@ -54,16 +65,20 @@ class InboundManager:
             console.success(f"Inbound {name} создан на порту {actual_port}")
         return results
 
-    def _existing_by_remark(self) -> dict[str, dict[str, Any]]:
+    def _existing_inbounds(self) -> list[dict[str, Any]]:
+        return [item for item in self._api.list_inbounds() if isinstance(item, dict)]
+
+    @staticmethod
+    def _index_by(items: list[dict[str, Any]], key: str) -> dict[str, dict[str, Any]]:
         return {
-            str(item.get("remark")): item
-            for item in self._api.list_inbounds()
-            if isinstance(item, dict) and item.get("remark")
+            str(item.get(key)): item
+            for item in items
+            if item.get(key)
         }
 
-    def _reserved_ports(self, existing: dict[str, dict[str, Any]]) -> set[int]:
+    def _reserved_ports(self, inbounds: list[dict[str, Any]]) -> set[int]:
         reserved = {self._panel_port}
-        for item in existing.values():
+        for item in inbounds:
             try:
                 reserved.add(int(item.get("port")))
             except (TypeError, ValueError):

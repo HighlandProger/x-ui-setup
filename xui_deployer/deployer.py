@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from . import console
 from .errors import DeploymentError, PanelApiError
+from .geo import GeoLocator
 from .inbound_manager import InboundManager
 from .models import DeploymentResult
 from .panel_api import PanelApiClient
@@ -28,6 +29,8 @@ class Deployer:
             ssh.close()
 
     def _deploy(self, ssh: SshClient) -> DeploymentResult:
+        country = GeoLocator().lookup(self._host)
+        console.info(f"Страна сервера: {country.flag} {country.name}")
         allocator = PortAllocator(ssh)
         panel = PanelManager(ssh, allocator)
         already_installed = panel.is_installed()
@@ -70,6 +73,7 @@ class Deployer:
             allocator,
             ufw if ufw_active else None,
             info.port,
+            country,
             info.cert_file,
             info.key_file,
         )
